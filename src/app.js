@@ -116,6 +116,28 @@ function renderOverview(ov) {
     b.append(tr);
   }
   t.append(b); root.append(el("div", { className: "scroll" }, t));
+
+  // export global : tous les écarts de tous les fichiers
+  root.append(el("h3", { textContent: "Export global des écarts", style: "margin-top:1.2rem" }));
+  root.append(el("div", { className: "muted", textContent:
+    "Un seul fichier avec les écarts de toutes les tables (colonne « Fichier » en tête). L'Excel contient aussi un onglet de synthèse par fichier." }));
+  const gType = el("select");
+  TYPE_OPTS.forEach(([lbl], i) => gType.append(el("option", { value: i, textContent: lbl })));
+  const gX = el("button", { className: "btn-sec", textContent: "⬇ Excel (tous les fichiers)" });
+  const gC = el("button", { className: "btn-sec", textContent: "⬇ CSV (tous les fichiers)" });
+  const gS = el("span", { className: "muted" });
+  const go = async (fmt) => {
+    gX.disabled = gC.disabled = true;
+    try { await exportAll(TYPE_OPTS[+gType.value][1], fmt, (m) => (gS.textContent = m)); }
+    catch (e) { gS.textContent = "❌ " + (e && e.message ? e.message : e); }
+    finally { gX.disabled = gC.disabled = false; }
+  };
+  gX.addEventListener("click", () => go("xlsx"));
+  gC.addEventListener("click", () => go("csv"));
+  root.append(el("div", { className: "toolbar" }, [
+    el("div", { className: "fld sm", style: "min-width:220px" }, [el("label", { textContent: "Type d'écart" }), gType]),
+    el("div", { className: "fld sm", style: "display:flex;gap:8px" }, [gX, gC]),
+    el("div", { className: "fld", style: "align-self:center" }, gS)]));
 }
 
 // ---------- détail par table ----------
@@ -385,12 +407,77 @@ async function exportMessages(h, filter, fmt) {
     download(csv([COLS_MSG, ...all]), h.file.replace(/\.txt$/, "") + "_ecarts.csv");
   }
 }
-function csv(rows) {
-  const esc = (v) => { const s = v == null ? "" : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  return rows.map((r) => r.map(esc).join(",")).join("\n");
+// Export global : tous les fichiers, une colonne « Fichier » en tête.
+// CSV écrit par morceaux (aucune limite de taille) ; Excel plafonné (limite de lignes
+// d'Excel et mémoire du navigateur), avec un onglet de synthèse toujours complet.
+const XLSX_GLOBAL_CAP = 300000;
+const VALIDATION_TYPES = ["Clé dupliquée", "Colonne manquante", "Fichier vide"];
+async function exportAll(types, fmt, progress) {
+  // du plus petit au plus gros : si l'Excel doit être tronqué, seul le plus gros fichier l'est
+  const files = [...ov.tables].sort((x, y) => (x.aRows + x.bRows) - (y.aRows + y.bRows) || x.file.localeCompare(y.file)).map((t) => t.file);
+  const current = ($("tableSel") || {}).value;
+  // le détail ouvert partage les fichiers enregistrés dans DuckDB : on le ferme pendant l'export
+  if (handle) { try { await handle.close(); } catch {} handle = null; }
+  if (!db) db = await initDuckDB();
+  const head = ["Fichier", ...COLS_MSG];
+  const parts = fmt === "csv" ? ["﻿" + csvLine(head)] : null;
+  const rowsX = fmt === "xlsx" ? [head] : null;
+  const summary = [["Fichier", "Ajouts", "Suppressions", "Modifications", "Validation", "Écarts (filtre)", "Lignes exportées"]];
+  let exported = 0, truncated = false;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      progress(`Export : ${file} (${i + 1}/${files.length})…`);
+      const h = await openFile(db, entriesA, entriesB, file, $("profile").value);
+      try {
+        const bt = h.counts.byType || {};
+        let off = 0, total = 0, mine = 0;
+        while (true) {
+          const pg = await h.messagesPage({ types }, off, 5000);
+          total = pg.total;
+          for (const r of pg.rows) {
+            const line = [file, r.type, r.niveau, r.source ? (r.source === "a" ? labels.a : labels.b) : "", r.cle || "", r.valeur_a || "", r.valeur_b || "", r.note || ""];
+            if (parts) { parts.push(csvLine(line)); mine++; }
+            else if (rowsX.length - 1 < XLSX_GLOBAL_CAP) { rowsX.push(line); mine++; }
+            else truncated = true;
+          }
+          off += 5000;
+          if (off >= total || (rowsX && rowsX.length - 1 >= XLSX_GLOBAL_CAP)) { if (rowsX && off < total) truncated = true; break; }
+        }
+        exported += mine;
+        summary.push([file, bt.Ajout || 0, bt.Suppression || 0, bt.Modification || 0,
+          VALIDATION_TYPES.reduce((n, k) => n + (bt[k] || 0), 0), total, mine]);
+      } finally { await h.close(); }
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    const base = `ecarts_${labels.a}_vs_${labels.b}_${stamp}`.replace(/[^\w.-]+/g, "_");
+    if (parts) {
+      downloadParts(parts, base + ".csv");
+    } else {
+      const wb = XLSX.utils.book_new();
+      const syn = [...summary];
+      syn.push([]);
+      syn.push([`Comparaison : ${labels.a} → ${labels.b} · profil ${$("profile").selectedOptions[0].text} · ${stamp}`]);
+      if (truncated) syn.push([`⚠ Excel limité à ${XLSX_GLOBAL_CAP.toLocaleString("fr")} lignes : l'onglet « Écarts » est tronqué. Utilisez l'export CSV pour tout avoir.`]);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(syn), "Synthèse");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rowsX), "Écarts");
+      XLSX.writeFile(wb, base + ".xlsx");
+    }
+    progress(`✅ ${exported.toLocaleString("fr")} ligne(s) exportée(s) sur ${files.length} fichiers` +
+      (truncated ? ` — Excel tronqué à ${XLSX_GLOBAL_CAP.toLocaleString("fr")} lignes, utilisez le CSV pour tout avoir` : ""));
+  } finally {
+    if (current && current.startsWith("file:")) openDetail(current.slice(5));
+  }
 }
-function download(text, name) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+
+const csvEsc = (v) => { const s = v == null ? "" : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const csvLine = (r) => r.map(csvEsc).join(",") + "\n";
+function csv(rows) {
+  return "﻿" + rows.map((r) => r.map(csvEsc).join(",")).join("\n");
+}
+function download(text, name) { downloadParts([text], name); }
+function downloadParts(parts, name) {
+  const url = URL.createObjectURL(new Blob(parts, { type: "text/csv;charset=utf-8" }));
   const a = el("a", { href: url, download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 

@@ -25,7 +25,7 @@ const workerB64 = readFileSync(A + "duckdb-browser-eh.worker.js").toString("base
 const logoB64 = readFileSync("zou-logo.jpg").toString("base64");
 const page = readFileSync("index.html", "utf8")
   .replace(/<script type="module"[^>]*><\/script>\s*/, "")
-  .replace("./zou-logo.jpg", `data:image/jpeg;base64,${logoB64}`);
+  .replace("./zou-logo.jpg", () => `data:image/jpeg;base64,${logoB64}`);
 
 const boot = `
 <script>
@@ -43,7 +43,11 @@ const boot = `
 ${appCode}
 </script>`;
 
-const html = page.replace("</body>", boot + "\n</body>");
+// Remplacement par fonction : avec une chaîne, String.replace interprète $' $& $` dans
+// le code injecté (ex. la regex 'C$' du profil ZOU) et le corrompt silencieusement.
+const html = page.replace("</body>", () => boot + "\n</body>");
+// Garde-fou : le code de l'app doit se retrouver tel quel dans le HTML.
+if (!html.includes(appCode) || !html.includes(wasmB64)) throw new Error("code injecté altéré dans gtfs-diff.html");
 writeFileSync(DST + "gtfs-diff.html", html);
 const mb = (html.length / 1048576).toFixed(0);
 console.log(`dist-standalone/gtfs-diff.html écrit (${mb} Mo)`);

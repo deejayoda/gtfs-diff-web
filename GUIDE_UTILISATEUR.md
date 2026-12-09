@@ -61,6 +61,13 @@ Une fois la comparaison lancée, la **vue d'ensemble** apparaît :
 - **Variations volumétriques** : pour chaque fichier, la variation du nombre de lignes (ex. `shapes.txt +13754.8 % (10 751 → 1 489 525 lignes)`).
 - **Tables les plus impactées** : un tableau trié par sévérité. **Cliquez sur un nom de table** pour ouvrir son détail.
 
+### Export global
+Sous le tableau des tables impactées, **Export global des écarts** produit un seul fichier avec les écarts de **toutes** les tables, une colonne **Fichier** en tête :
+
+- **Type d'écart** : tous, ou seulement les ajouts, suppressions, modifications, clés dupliquées, contrôles de validation.
+- **CSV** : complet, quelle que soit la taille.
+- **Excel** : un onglet **Synthèse** (nombre d'écarts par fichier et par type) et un onglet **Écarts**. Excel est limité à 300 000 lignes : sur de très gros flux (ex. `shapes.txt` à plus d'un million d'écarts), l'onglet Écarts est tronqué et la Synthèse l'indique. Dans ce cas, utilisez le CSV.
+
 ### Comprendre la sévérité
 La sévérité dépend surtout de la variation du nombre de lignes :
 

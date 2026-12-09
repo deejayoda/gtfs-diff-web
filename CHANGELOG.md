@@ -3,6 +3,28 @@
 Versions de la version web (`gtfs-diff.html`). Le numéro vient de `package.json`
 et s'affiche dans l'en-tête de l'outil.
 
+## 1.2.0 — 2026-12-09
+
+### Ajouté
+- **Export global des écarts** (vue d'ensemble) : un seul fichier avec les écarts de
+  toutes les tables, colonne « Fichier » en tête, filtrable par type d'écart
+  (ex. uniquement les modifications). Retour des utilisateurs.
+  - **CSV** : complet, quelle que soit la taille.
+  - **Excel** : onglet « Synthèse » (compteurs par fichier) + onglet « Écarts »,
+    plafonné à 300 000 lignes ; les fichiers sont traités du plus petit au plus
+    gros, donc seul le plus volumineux peut être tronqué, et la synthèse l'indique.
+
+### Corrigé
+- **Fichier double-clic, profil ZOU ! scolaire** : la comparaison plantait sur
+  `stops.txt` (« Parser Error »). Le script de build corrompait l'expression qui
+  retire le suffixe `C` des arrêts en l'injectant dans le HTML. La version
+  hébergée et le profil Universel n'étaient pas touchés. Le build vérifie désormais
+  que le code injecté est intact.
+
+### Modifié
+- Les CSV (par fichier et global) commencent par un BOM UTF-8 : les accents
+  s'affichent correctement à l'ouverture dans Excel.
+
 ## 1.1.0 — 2026-11-23
 
 ### Corrigé
