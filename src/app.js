@@ -195,7 +195,7 @@ function renderDetail(body, h) {
   const card = el("div", { className: "metacard" });
   card.append(el("div", { style: "font-weight:700;font-size:1.05rem" }, [h.file, el("span", { className: "chip", textContent: meta.label })]));
   card.append(el("div", { className: "muted", style: "margin-top:.3rem", textContent: meta.description }));
-  card.append(el("div", { className: "kv" }, [el("b", { textContent: "Clé : " }), el("span", { className: "mono chip", textContent: meta.key }),
+  card.append(el("div", { className: "kv" }, [el("b", { textContent: "Clé : " }), el("span", { className: "mono chip", textContent: h.pk && h.pk.includes("location_type") ? h.pk.join(" + ") : meta.key }),
     meta.sensitive && meta.sensitive.length ? el("span", {}, [el("b", { textContent: "   Champs sensibles : " }), el("span", { className: "mono", textContent: meta.sensitive.join(", ") })]) : null]));
   const t = ov.tables.find((x) => x.file === h.file) || {};
   card.append(el("div", { className: "kv muted" }, [

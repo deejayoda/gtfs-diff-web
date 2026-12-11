@@ -52,6 +52,19 @@ const sqlNormId = (col) => {
 };
 const sqlNormStopId = (col) => `regexp_replace(${sqlNormId(col)}, 'C$', '')`;
 
+// Quand les stop_id sont normalisés, une gare (XC) et son arrêt (X) reçoivent le
+// même ID : location_type les distingue dans stops.txt (comme le moteur Python).
+export const keyColumns = (file, normalizers) => {
+  const pk = primaryKey(file);
+  return file === "stops.txt" && normalizers.stop_id ? [...pk, "location_type"] : pk;
+};
+// location_type absent ou vide = '0' (arrêt), comme dans la spécification.
+export const locationTypeSQL = (column) => `COALESCE(NULLIF(${column}, ''), '0')`;
+const keyExpr = (cols) => (k) => {
+  if (k === "location_type") return cols.includes(k) ? locationTypeSQL(q(k)) : "'0'";
+  return cols.includes(k) ? q(k) : "''";
+};
+
 export const PROFILES = {
   universal: {},
   zou_scolaire: { route_id: sqlNormId, stop_id: sqlNormStopId, trip_id: sqlNormId, service_id: sqlNormId },
@@ -173,14 +186,14 @@ export async function diffFile(db, con, file, bytesA, bytesB, normalizers) {
   const inA = !!bytesA, inB = !!bytesB;
   const headA = inA ? readHeader(bytesA) : [];
   const headB = inB ? readHeader(bytesB) : [];
-  const pk = primaryKey(file);
+  const pk = keyColumns(file, normalizers);
   for (const t of ["ta", "tb", "ta_d", "tb_d"]) await exec(con, `DROP TABLE IF EXISTS ${t}`);
 
   const out = [];
   let colsA = [], colsB = [];
   if (inB) {
     let keyExprs, nKeys;
-    if (pk) { keyExprs = (cols) => pk.map((k) => (cols.includes(k) ? q(k) : "''")); nKeys = pk.length; }
+    if (pk) { keyExprs = (cols) => pk.map(keyExpr(cols)); nKeys = pk.length; }
     else { keyExprs = () => []; nKeys = 0; }
     const safe = file.replace(/[^A-Za-z0-9]/g, "_");
     colsA = await loadSide(db, con, "ta", `a__${safe}.csv`, inA ? bytesA : null, headA, keyExprs, nKeys, normalizers);
@@ -282,7 +295,7 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
   const inA = !!bytesA, inB = !!bytesB;
   const headA = inA ? readHeader(bytesA) : [];
   const headB = inB ? readHeader(bytesB) : [];
-  const pk = primaryKey(file);
+  const pk = keyColumns(file, normalizers);
   const safe = file.replace(/[^A-Za-z0-9]/g, "_");
   const con = await db.connect();
   await con.query("SET preserve_insertion_order=true");
@@ -291,7 +304,7 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
   const matTables = [];
   if (inB) {
     let keyExprs, nKeys;
-    if (pk) { keyExprs = (cols) => pk.map((k) => (cols.includes(k) ? q(k) : "''")); nKeys = pk.length; }
+    if (pk) { keyExprs = (cols) => pk.map(keyExpr(cols)); nKeys = pk.length; }
     else { keyExprs = () => []; nKeys = 0; }
     colsA = await loadSide(db, con, "ta", `a__${safe}.csv`, inA ? bytesA : null, headA, keyExprs, nKeys, normalizers);
     colsB = await loadSide(db, con, "tb", `b__${safe}.csv`, bytesB, headB, keyExprs, nKeys, normalizers);
@@ -311,15 +324,19 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
     const normExpr = normalizers[kc] ? normalizers[kc](q(kc)) : q(kc);
     const readA = readCsvSQL(`a__${safe}.csv`, colsA), readB = readCsvSQL(`b__${safe}.csv`, colsB);
     const one = async (sql) => Number((await rows(con, sql))[0].n);
-    await exec(con, `CREATE TEMP TABLE ka AS SELECT DISTINCT ${normExpr} AS k FROM ${readA}`);
-    await exec(con, `CREATE TEMP TABLE kb AS SELECT DISTINCT ${normExpr} AS k FROM ${readB}`);
-    const removed = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM ka EXCEPT SELECT k FROM kb)`);
-    const added = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM kb EXCEPT SELECT k FROM ka)`);
-    const common = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM ka INTERSECT SELECT k FROM kb)`);
+    const kind = (cols) => {
+      if (file !== "stops.txt" || !normalizers.stop_id) return "''";
+      return cols.includes("location_type") ? locationTypeSQL(q("location_type")) : "'0'";
+    };
+    await exec(con, `CREATE TEMP TABLE ka AS SELECT DISTINCT ${normExpr} AS k, ${kind(colsA)} AS kind FROM ${readA}`);
+    await exec(con, `CREATE TEMP TABLE kb AS SELECT DISTINCT ${normExpr} AS k, ${kind(colsB)} AS kind FROM ${readB}`);
+    const removed = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM ka EXCEPT SELECT k, kind FROM kb)`);
+    const added = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM kb EXCEPT SELECT k, kind FROM ka)`);
+    const common = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM ka INTERSECT SELECT k, kind FROM kb)`);
     let a_collisions = 0, b_collisions = 0;
     if (normalizers[kc]) {
-      a_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k FROM ${readA} GROUP BY 1 HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
-      b_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k FROM ${readB} GROUP BY 1 HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
+      a_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k, ${kind(colsA)} AS kind FROM ${readA} GROUP BY ALL HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
+      b_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k, ${kind(colsB)} AS kind FROM ${readB} GROUP BY ALL HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
     }
     await exec(con, "DROP TABLE IF EXISTS ka"); await exec(con, "DROP TABLE IF EXISTS kb");
     keyDiff = { key: kc, added, removed, common, a_collisions, b_collisions };
