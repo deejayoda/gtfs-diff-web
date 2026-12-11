@@ -1,6 +1,6 @@
 // Analyses de dérive portées de compute.py : deltas par ligne, arrêts manquants,
 // stats stops/calendar/shapes, routes_field_diffs. Calcul DuckDB à la demande.
-import { PROFILES, readHeader, uniqueNames, readCsvSQL } from "./engine.js";
+import { PROFILES, readHeader, uniqueNames, readCsvSQL, locationTypeSQL } from "./engine.js";
 import { countRows } from "./overview.js";
 
 const sqlNormId = (col) => {
@@ -101,16 +101,21 @@ export async function computeDrift(db, aEntries, bEntries, profileName = "univer
     if (common("stops.txt")) {
       await loadView("a", aEntries, "stops.txt");
       await loadView("b", bEntries, "stops.txt");
-      await con.query(`CREATE OR REPLACE VIEW a_stops_norm AS SELECT *, ${stopNorm()} AS stop_id_norm FROM a_stops`);
-      await con.query(`CREATE OR REPLACE VIEW b_stops_norm AS SELECT *, ${stopNorm()} AS stop_id_norm FROM b_stops`);
+      // Une gare (XC) et son arrêt (X) restent distincts quand les stop_id sont normalisés.
+      const stopKind = async (v) => {
+        if (!norm.stop_id) return "''";
+        return (await viewCols(v)).includes("location_type") ? locationTypeSQL('"location_type"') : "'0'";
+      };
+      for (const side of ["a", "b"])
+        await con.query(`CREATE OR REPLACE VIEW ${side}_stops_norm AS SELECT *, ${stopNorm()} AS stop_id_norm, ${await stopKind(`${side}_stops`)} AS stop_kind FROM ${side}_stops`);
       out.stops_stats = await one(con, `
-        WITH a AS (SELECT COUNT(*)::BIGINT AS r, COUNT(DISTINCT stop_id_norm)::BIGINT AS u FROM a_stops_norm),
-             b AS (SELECT COUNT(*)::BIGINT AS r, COUNT(DISTINCT stop_id_norm)::BIGINT AS u FROM b_stops_norm)
+        WITH a AS (SELECT COUNT(*)::BIGINT AS r, COUNT(DISTINCT (stop_id_norm, stop_kind)) FILTER (WHERE stop_id_norm IS NOT NULL)::BIGINT AS u FROM a_stops_norm),
+             b AS (SELECT COUNT(*)::BIGINT AS r, COUNT(DISTINCT (stop_id_norm, stop_kind)) FILTER (WHERE stop_id_norm IS NOT NULL)::BIGINT AS u FROM b_stops_norm)
         SELECT a.r AS a_rows, b.r AS b_rows, a.u AS a_unique, b.u AS b_unique FROM a, b`);
       out.stops_missing_b_not_in_a = (await rows(con,
-        `SELECT stop_id_norm AS stop_id FROM b_stops_norm EXCEPT SELECT stop_id_norm FROM a_stops_norm ORDER BY stop_id LIMIT 200`)).map((r) => r.stop_id);
+        `SELECT stop_id FROM (SELECT stop_id_norm AS stop_id, stop_kind FROM b_stops_norm EXCEPT SELECT stop_id_norm, stop_kind FROM a_stops_norm) ORDER BY stop_id LIMIT 200`)).map((r) => r.stop_id);
       out.stops_missing_a_not_in_b = (await rows(con,
-        `SELECT stop_id_norm AS stop_id FROM a_stops_norm EXCEPT SELECT stop_id_norm FROM b_stops_norm ORDER BY stop_id LIMIT 200`)).map((r) => r.stop_id);
+        `SELECT stop_id FROM (SELECT stop_id_norm AS stop_id, stop_kind FROM a_stops_norm EXCEPT SELECT stop_id_norm, stop_kind FROM b_stops_norm) ORDER BY stop_id LIMIT 200`)).map((r) => r.stop_id);
     }
     // ---- calendar_stats (compte de lignes brut, comme header_and_rowcount) ----
     const cnt = (m, f) => (has(m, f) ? countRows(m.get(f)) : 0);

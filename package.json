@@ -1,6 +1,6 @@
 {
   "name": "gtfs-diff-web",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Comparaison de flux GTFS, entièrement dans le navigateur (hors ligne)",
   "main": "index.js",
   "scripts": {

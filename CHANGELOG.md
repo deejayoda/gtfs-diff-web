@@ -3,6 +3,13 @@
 Versions de la version web (`gtfs-diff.html`). Le numéro vient de `package.json`
 et s'affiche dans l'en-tête de l'outil.
 
+## 1.2.1 — 2026-12-11
+
+### Corrigé
+- Profil `ZOU ! scolaire` : une gare (`XC`) et son arrêt (`X`) ne sont plus
+  fusionnés. Un changement sur la gare passait inaperçu. Dans `stops.txt`, la clé
+  est désormais `stop_id` + `location_type` (écarts et vue d'ensemble).
+
 ## 1.2.0 — 2026-12-09
 
 ### Ajouté
