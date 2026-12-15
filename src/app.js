@@ -1,7 +1,7 @@
 // Interface GTFS Drift Dashboard — calquée sur l'application desktop.
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
-import { initDuckDB, openFile } from "./engine.js";
+import { initDuckDB, openFile, buildLabels, labelFor } from "./engine.js";
 import { buildOverview } from "./overview.js";
 import { getMeta } from "./gtfs_meta.js";
 import { computeDrift } from "./drift.js";
@@ -21,6 +21,18 @@ const deltaCls = (a, b) => (b > a ? "delta-pos" : b < a ? "delta-neg" : "");
 const deltaClsN = (v) => (v > 0 ? "delta-pos" : v < 0 ? "delta-neg" : "");
 
 let db = null, entriesA = null, entriesB = null, labels = { a: "A", b: "B" };
+// noms associés aux identifiants (colonne « Libellé »), calculés une fois par comparaison et profil
+let idLabels = null, idLabelsKey = null;
+async function ensureLabels() {
+  const key = $("profile").value;
+  if (idLabels && idLabelsKey === key) return idLabels;
+  if (!db) db = await initDuckDB();
+  idLabels = await buildLabels(db, entriesA, entriesB, key);
+  idLabelsKey = key;
+  return idLabels;
+}
+const srcLabel = (r) => (r.source ? (r.source === "a" ? labels.a : labels.b) : "");
+const msgLine = (r) => [r.type, r.niveau, srcLabel(r), r.cle || "", labelFor(r.cle, idLabels), r.valeur_a || "", r.valeur_b || "", r.note || ""];
 let handle = null, drift = null, ov = null;
 
 // ---------- sélection de fichiers ----------
@@ -57,7 +69,7 @@ async function run() {
   const t0 = performance.now();
   try {
     [entriesA, entriesB] = await Promise.all([entries(fa), entries(fb)]);
-    drift = null; handle = null;
+    drift = null; handle = null; idLabels = null;
     ov = buildOverview(entriesA, entriesB);
     renderOverview(ov);
     renderDetailShell(ov);
@@ -120,7 +132,7 @@ function renderOverview(ov) {
   // export global : tous les écarts de tous les fichiers
   root.append(el("h3", { textContent: "Export global des écarts", style: "margin-top:1.2rem" }));
   root.append(el("div", { className: "muted", textContent:
-    "Un seul fichier avec les écarts de toutes les tables (colonne « Fichier » en tête). L'Excel contient aussi un onglet de synthèse par fichier." }));
+    "Les écarts de toutes les tables, avec le libellé de chaque identifiant. Excel : un onglet de synthèse puis un onglet par fichier. CSV : un seul tableau, colonne « Fichier » en tête." }));
   const gType = el("select");
   TYPE_OPTS.forEach(([lbl], i) => gType.append(el("option", { value: i, textContent: lbl })));
   const gX = el("button", { className: "btn-sec", textContent: "⬇ Excel (tous les fichiers)" });
@@ -184,6 +196,7 @@ async function openDetail(file) {
   try {
     if (!db) db = await initDuckDB();
     handle = await openFile(db, entriesA, entriesB, file, $("profile").value);
+    await ensureLabels();
     renderDetail(body, handle);
   } catch (e) { body.innerHTML = ""; body.append(el("div", { className: "statusbox", textContent: "❌ " + (e && e.message ? e.message : e) })); }
 }
@@ -254,12 +267,13 @@ function renderEcarts(pane, h) {
     summary.textContent = `${h.file} : ${num(c.byType.Ajout || 0)} ajout(s), ${num(c.byType.Suppression || 0)} suppression(s), ${num(c.byType.Modification || 0)} modification(s) — ${num(total)} résultat(s) pour ce filtre`;
     tableWrap.innerHTML = ""; pagerWrap.innerHTML = "";
     const t = el("table");
-    t.append(el("thead", {}, el("tr", {}, ["Type", "Niveau", "Source", "Clé", "Valeur A", "Valeur B", "Note"].map((x) => el("th", { textContent: x })))));
+    t.append(el("thead", {}, el("tr", {}, COLS_MSG.map((x) => el("th", { textContent: x })))));
     const b = el("tbody");
     const cls = (ty) => ty === "Suppression" ? "critical" : ty === "Ajout" ? "" : ty === "Modification" ? "moderate" : "";
     for (const r of rows) b.append(el("tr", { className: cls(r.type) }, [
       el("td", { textContent: r.type }), el("td", { textContent: r.niveau }), el("td", { textContent: r.source ? (r.source === "a" ? labels.a : labels.b) : "" }),
-      el("td", { className: "mono pre", textContent: r.cle || "" }), el("td", { className: "mono pre", textContent: r.valeur_a || "" }),
+      el("td", { className: "mono pre", textContent: r.cle || "" }), el("td", { textContent: labelFor(r.cle, idLabels) }),
+      el("td", { className: "mono pre", textContent: r.valeur_a || "" }),
       el("td", { className: "mono pre", textContent: r.valeur_b || "" }), el("td", { className: "muted", textContent: r.note || "" })]));
     t.append(b); tableWrap.append(el("div", { className: "scroll" }, t));
     pagerWrap.append(pager(total, offset, 100, (o) => { offset = o; load(); }));
@@ -388,80 +402,114 @@ function pager(total, offset, size, go, label) {
 }
 
 // ---------- exports ----------
-const COLS_MSG = ["Type", "Niveau", "Source", "Clé", "Valeur A", "Valeur B", "Note"];
+const COLS_MSG = ["Type", "Niveau", "Source", "Clé", "Libellé", "Valeur A", "Valeur B", "Note"];
 async function exportMessages(h, filter, fmt) {
   const limit = 5000, all = [];
   let off = 0;
   const cap = fmt === "xlsx" ? 200000 : Infinity;
   while (true) {
     const { total, rows } = await h.messagesPage(filter, off, limit);
-    for (const r of rows) all.push([r.type, r.niveau, r.source ? (r.source === "a" ? labels.a : labels.b) : "", r.cle || "", r.valeur_a || "", r.valeur_b || "", r.note || ""]);
+    for (const r of rows) all.push(msgLine(r));
     off += limit;
     if (off >= total || all.length >= cap) break;
   }
   if (fmt === "xlsx") {
-    const ws = XLSX.utils.aoa_to_sheet([COLS_MSG, ...all]);
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Écarts");
-    XLSX.writeFile(wb, h.file.replace(/\.txt$/, "") + "_ecarts.xlsx");
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, msgSheet(all), "Écarts");
+    XLSX.writeFile(wb, h.file.replace(/\.txt$/, "") + "_ecarts.xlsx", { compression: true });
   } else {
     download(csv([COLS_MSG, ...all]), h.file.replace(/\.txt$/, "") + "_ecarts.csv");
   }
 }
-// Export global : tous les fichiers, une colonne « Fichier » en tête.
-// CSV écrit par morceaux (aucune limite de taille) ; Excel plafonné (limite de lignes
-// d'Excel et mémoire du navigateur), avec un onglet de synthèse toujours complet.
+// Export global : tous les fichiers.
+// CSV : une colonne « Fichier » en tête, écrit par morceaux (aucune limite de taille).
+// Excel : onglet « Synthèse » puis un onglet par fichier ayant des écarts. Plafond global
+// (mémoire du navigateur) : fichiers traités du plus petit au plus gros, donc seul le
+// plus volumineux peut être tronqué ; la synthèse l'indique.
 const XLSX_GLOBAL_CAP = 300000;
 const VALIDATION_TYPES = ["Clé dupliquée", "Colonne manquante", "Fichier vide"];
+const XLSX_WIDTHS = [14, 10, 16, 42, 36, 36, 36, 30];
+
+// feuille d'écarts lisible : en-tête, largeurs de colonnes, filtre automatique
+function msgSheet(rows) {
+  const ws = XLSX.utils.aoa_to_sheet([COLS_MSG, ...rows]);
+  ws["!cols"] = XLSX_WIDTHS.map((wch) => ({ wch }));
+  ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: COLS_MSG.length - 1 } }) };
+  return ws;
+}
+// nom d'onglet Excel : 31 caractères max, sans : \ / ? * [ ], unique
+function sheetName(file, used) {
+  let base = file.replace(/\.txt$/, "").replace(/[:\\/?*\[\]]/g, "_").slice(0, 31) || "fichier";
+  let name = base, i = 2;
+  while (used.has(name.toLowerCase())) { const suf = ` (${i++})`; name = base.slice(0, 31 - suf.length) + suf; }
+  used.add(name.toLowerCase());
+  return name;
+}
+
 async function exportAll(types, fmt, progress) {
-  // du plus petit au plus gros : si l'Excel doit être tronqué, seul le plus gros fichier l'est
-  const files = [...ov.tables].sort((x, y) => (x.aRows + x.bRows) - (y.aRows + y.bRows) || x.file.localeCompare(y.file)).map((t) => t.file);
+  const bySize = [...ov.tables].sort((x, y) => (x.aRows + x.bRows) - (y.aRows + y.bRows) || x.file.localeCompare(y.file)).map((t) => t.file);
   const current = ($("tableSel") || {}).value;
   // le détail ouvert partage les fichiers enregistrés dans DuckDB : on le ferme pendant l'export
   if (handle) { try { await handle.close(); } catch {} handle = null; }
   if (!db) db = await initDuckDB();
-  const head = ["Fichier", ...COLS_MSG];
-  const parts = fmt === "csv" ? ["﻿" + csvLine(head)] : null;
-  const rowsX = fmt === "xlsx" ? [head] : null;
-  const summary = [["Fichier", "Ajouts", "Suppressions", "Modifications", "Validation", "Écarts (filtre)", "Lignes exportées"]];
-  let exported = 0, truncated = false;
+  progress("Export : préparation des libellés…");
+  await ensureLabels();
+  const parts = fmt === "csv" ? ["\ufeff" + csvLine(["Fichier", ...COLS_MSG])] : null;
+  const perFile = new Map(); // fichier -> lignes (Excel)
+  const stats = new Map();   // fichier -> ligne de synthèse
+  let kept = 0, truncated = false;
   try {
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      progress(`Export : ${file} (${i + 1}/${files.length})…`);
+    for (let i = 0; i < bySize.length; i++) {
+      const file = bySize[i];
+      progress(`Export : ${file} (${i + 1}/${bySize.length})…`);
       const h = await openFile(db, entriesA, entriesB, file, $("profile").value);
       try {
         const bt = h.counts.byType || {};
+        const mineRows = [];
         let off = 0, total = 0, mine = 0;
         while (true) {
           const pg = await h.messagesPage({ types }, off, 5000);
           total = pg.total;
           for (const r of pg.rows) {
-            const line = [file, r.type, r.niveau, r.source ? (r.source === "a" ? labels.a : labels.b) : "", r.cle || "", r.valeur_a || "", r.valeur_b || "", r.note || ""];
-            if (parts) { parts.push(csvLine(line)); mine++; }
-            else if (rowsX.length - 1 < XLSX_GLOBAL_CAP) { rowsX.push(line); mine++; }
+            const line = msgLine(r);
+            if (parts) { parts.push(csvLine([file, ...line])); mine++; }
+            else if (kept < XLSX_GLOBAL_CAP) { mineRows.push(line); kept++; mine++; }
             else truncated = true;
           }
           off += 5000;
-          if (off >= total || (rowsX && rowsX.length - 1 >= XLSX_GLOBAL_CAP)) { if (rowsX && off < total) truncated = true; break; }
+          if (off >= total) break;
+          if (!parts && kept >= XLSX_GLOBAL_CAP) { truncated = true; break; }
         }
-        exported += mine;
-        summary.push([file, bt.Ajout || 0, bt.Suppression || 0, bt.Modification || 0,
+        if (!parts && mineRows.length) perFile.set(file, mineRows);
+        stats.set(file, [file, bt.Ajout || 0, bt.Suppression || 0, bt.Modification || 0,
           VALIDATION_TYPES.reduce((n, k) => n + (bt[k] || 0), 0), total, mine]);
       } finally { await h.close(); }
     }
     const stamp = new Date().toISOString().slice(0, 10);
     const base = `ecarts_${labels.a}_vs_${labels.b}_${stamp}`.replace(/[^\w.-]+/g, "_");
+    const files = [...stats.keys()].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+    const exported = files.reduce((n, f) => n + stats.get(f)[6], 0);
     if (parts) {
       downloadParts(parts, base + ".csv");
     } else {
       const wb = XLSX.utils.book_new();
-      const syn = [...summary];
+      const used = new Set(["synthèse"]);
+      const syn = [["Fichier", "Onglet", "Ajouts", "Suppressions", "Modifications", "Validation", "Écarts (filtre)", "Lignes exportées"]];
+      const sheets = [];
+      for (const f of files) {
+        const st = stats.get(f);
+        const name = perFile.has(f) ? sheetName(f, used) : "";
+        if (name) sheets.push([name, perFile.get(f)]);
+        syn.push([f, name || "—", ...st.slice(1)]);
+      }
       syn.push([]);
       syn.push([`Comparaison : ${labels.a} → ${labels.b} · profil ${$("profile").selectedOptions[0].text} · ${stamp}`]);
-      if (truncated) syn.push([`⚠ Excel limité à ${XLSX_GLOBAL_CAP.toLocaleString("fr")} lignes : l'onglet « Écarts » est tronqué. Utilisez l'export CSV pour tout avoir.`]);
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(syn), "Synthèse");
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rowsX), "Écarts");
-      XLSX.writeFile(wb, base + ".xlsx");
+      syn.push(["Libellé : nom associé aux identifiants de la clé (trip_short_name, nom de ligne, stop_name, agency_name, company_name), pris dans B, ou dans A si l'objet n'existe plus dans B."]);
+      if (truncated) syn.push([`⚠ Excel limité à ${XLSX_GLOBAL_CAP.toLocaleString("fr")} lignes au total : au moins un onglet est tronqué (comparer « Écarts (filtre) » et « Lignes exportées »). Utilisez l'export CSV pour tout avoir.`]);
+      const wsSyn = XLSX.utils.aoa_to_sheet(syn);
+      wsSyn["!cols"] = [30, 26, 12, 14, 14, 12, 16, 16].map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, wsSyn, "Synthèse");
+      for (const [name, rws] of sheets) XLSX.utils.book_append_sheet(wb, msgSheet(rws), name);
+      XLSX.writeFile(wb, base + ".xlsx", { compression: true });
     }
     progress(`✅ ${exported.toLocaleString("fr")} ligne(s) exportée(s) sur ${files.length} fichiers` +
       (truncated ? ` — Excel tronqué à ${XLSX_GLOBAL_CAP.toLocaleString("fr")} lignes, utilisez le CSV pour tout avoir` : ""));

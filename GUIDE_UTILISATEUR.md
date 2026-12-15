@@ -62,11 +62,11 @@ Une fois la comparaison lancée, la **vue d'ensemble** apparaît :
 - **Tables les plus impactées** : un tableau trié par sévérité. **Cliquez sur un nom de table** pour ouvrir son détail.
 
 ### Export global
-Sous le tableau des tables impactées, **Export global des écarts** produit un seul fichier avec les écarts de **toutes** les tables, une colonne **Fichier** en tête :
+Sous le tableau des tables impactées, **Export global** produit un seul fichier avec les écarts de **toutes** les tables, avec la colonne **Libellé** :
 
-- **Type d'écart** : tous, ou seulement les ajouts, suppressions, modifications, clés dupliquées, contrôles de validation.
-- **CSV** : complet, quelle que soit la taille.
-- **Excel** : un onglet **Synthèse** (nombre d'écarts par fichier et par type) et un onglet **Écarts**. Excel est limité à 300 000 lignes : sur de très gros flux (ex. `shapes.txt` à plus d'un million d'écarts), l'onglet Écarts est tronqué et la Synthèse l'indique. Dans ce cas, utilisez le CSV.
+- **Type d'écart** (version web) : tous, ou seulement les ajouts, suppressions, modifications, clés dupliquées, contrôles de validation.
+- **Excel** : un onglet **Synthèse** (nombre d'écarts par fichier et par type, et nom de l'onglet correspondant), puis **un onglet par fichier** ayant des écarts (`stops`, `trips`, `routes`…). Excel est limité à 300 000 lignes au total : sur de très gros flux (ex. `shapes.txt` à plus d'un million d'écarts), seul l'onglet du plus gros fichier est tronqué et la Synthèse l'indique (comparer « Écarts (filtre) » et « Lignes exportées »). Dans ce cas, utilisez le CSV.
+- **CSV** : un seul tableau, colonne **Fichier** en tête, complet quelle que soit la taille.
 
 ### Comprendre la sévérité
 La sévérité dépend surtout de la variation du nombre de lignes :
@@ -91,7 +91,18 @@ Sélectionnez une table (dans le menu **Table**, ou en cliquant sur une ligne de
 ### Onglet « Écarts »
 La liste des différences ligne à ligne, appariées par la **clé GTFS** :
 
-- Colonnes : **Type** (Ajout / Suppression / Modification…), **Niveau** (Ligne / Colonne / Fichier), **Source** (A ou B pour les contrôles), **Clé**, **Valeur A**, **Valeur B**, **Note**.
+- Colonnes : **Type** (Ajout / Suppression / Modification…), **Niveau** (Ligne / Colonne / Fichier), **Source** (A ou B pour les contrôles), **Clé**, **Libellé**, **Valeur A**, **Valeur B**, **Note**.
+- **Libellé** : le nom qui correspond aux identifiants de la clé, pour reconnaître la ligne sans connaître les IDs par cœur :
+
+  | Identifiant | Libellé affiché |
+  |---|---|
+  | `trip_id` | `trip_short_name` (à défaut `trip_headsign`) |
+  | `route_id` | numéro · nom de la ligne (`route_short_name` · `route_long_name`) |
+  | `stop_id` | `stop_name` |
+  | `agency_id` | `agency_name` |
+  | `company_id` | `company_name` |
+
+  Valable aussi pour `from_stop_id` / `to_stop_id` (transfers.txt), etc. ; plusieurs noms sont séparés par « / ». Le nom vient de la source **B**, ou de **A** si l'objet a été supprimé. Vide quand la clé ne contient aucun de ces identifiants (ex. `shapes.txt`, `calendar_dates.txt`) ou que le nom n'est pas renseigné. Pour `stop_times.txt`, la clé est `trip_id` + `stop_sequence` : le libellé est celui du trip.
 - **Filtres** : par **Type** et par **Source**.
 - **Export** : boutons **Excel** et **CSV** (l'export respecte les filtres en cours).
 - **Pagination** en bas (Précédent / Suivant / aller à une page).

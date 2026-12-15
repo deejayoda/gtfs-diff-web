@@ -41,6 +41,19 @@ const EMPTY_FILE_NOTE = "File present but headers are empty or unreadable (or no
 
 const primaryKey = (f) => GTFS_PRIMARY_KEYS[f] || null;
 
+// Clé d'appariement, qui dépend de la normalisation (comme key_columns côté desktop) :
+// quand les stop_id sont normalisés, une gare (`XC`) et son arrêt (`X`) reçoivent le même
+// ID ; `location_type` les distingue dans stops.txt.
+export function keyColumns(file, normalizers) {
+  const pk = primaryKey(file);
+  if (pk && file === "stops.txt" && normalizers && normalizers.stop_id) return [...pk, "location_type"];
+  return pk;
+}
+// location_type absent ou vide = '0' (arrêt), comme dans la spécification
+const locationTypeSql = (col) => `COALESCE(NULLIF(${col}, ''), '0')`;
+const keyExprsFor = (pk) => (cols) => pk.map((k) =>
+  k === "location_type" ? (cols.includes(k) ? locationTypeSql(q(k)) : "'0'") : (cols.includes(k) ? q(k) : "''"));
+
 // ---- helpers SQL (ports exacts du Python) ----
 const q = (n) => '"' + n.replaceAll('"', '""') + '"';
 const lit = (v) => "'" + String(v).replaceAll("'", "''") + "'";
@@ -173,14 +186,14 @@ export async function diffFile(db, con, file, bytesA, bytesB, normalizers) {
   const inA = !!bytesA, inB = !!bytesB;
   const headA = inA ? readHeader(bytesA) : [];
   const headB = inB ? readHeader(bytesB) : [];
-  const pk = primaryKey(file);
+  const pk = keyColumns(file, normalizers);
   for (const t of ["ta", "tb", "ta_d", "tb_d"]) await exec(con, `DROP TABLE IF EXISTS ${t}`);
 
   const out = [];
   let colsA = [], colsB = [];
   if (inB) {
     let keyExprs, nKeys;
-    if (pk) { keyExprs = (cols) => pk.map((k) => (cols.includes(k) ? q(k) : "''")); nKeys = pk.length; }
+    if (pk) { keyExprs = keyExprsFor(pk); nKeys = pk.length; }
     else { keyExprs = () => []; nKeys = 0; }
     const safe = file.replace(/[^A-Za-z0-9]/g, "_");
     colsA = await loadSide(db, con, "ta", `a__${safe}.csv`, inA ? bytesA : null, headA, keyExprs, nKeys, normalizers);
@@ -282,7 +295,7 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
   const inA = !!bytesA, inB = !!bytesB;
   const headA = inA ? readHeader(bytesA) : [];
   const headB = inB ? readHeader(bytesB) : [];
-  const pk = primaryKey(file);
+  const pk = keyColumns(file, normalizers);
   const safe = file.replace(/[^A-Za-z0-9]/g, "_");
   const con = await db.connect();
   await con.query("SET preserve_insertion_order=true");
@@ -291,7 +304,7 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
   const matTables = [];
   if (inB) {
     let keyExprs, nKeys;
-    if (pk) { keyExprs = (cols) => pk.map((k) => (cols.includes(k) ? q(k) : "''")); nKeys = pk.length; }
+    if (pk) { keyExprs = keyExprsFor(pk); nKeys = pk.length; }
     else { keyExprs = () => []; nKeys = 0; }
     colsA = await loadSide(db, con, "ta", `a__${safe}.csv`, inA ? bytesA : null, headA, keyExprs, nKeys, normalizers);
     colsB = await loadSide(db, con, "tb", `b__${safe}.csv`, bytesB, headB, keyExprs, nKeys, normalizers);
@@ -309,17 +322,23 @@ export async function openFile(db, aEntries, bEntries, file, profileName = "univ
   const kc = KEY_META[file];
   if (kc && inA && inB && colsA.includes(kc) && colsB.includes(kc)) {
     const normExpr = normalizers[kc] ? normalizers[kc](q(kc)) : q(kc);
-    const readA = readCsvSQL(`a__${safe}.csv`, colsA), readB = readCsvSQL(`b__${safe}.csv`, colsB);
+    // lecture comme le diff : lignes entièrement vides ignorées
+    const rd = (side, cols) => `(SELECT * FROM ${readCsvSQL(`${side}__${safe}.csv`, cols)} WHERE NOT (${cols.map((c) => `${q(c)} IS NULL`).join(" AND ")}))`;
+    const readA = rd("a", colsA), readB = rd("b", colsB);
+    // stops.txt normalisé : l'identité d'un arrêt inclut son location_type (gare ≠ arrêt)
+    const kind = (cols) => (file === "stops.txt" && normalizers.stop_id
+      ? (cols.includes("location_type") ? locationTypeSql(q("location_type")) : "'0'") : "''");
+    const kA = kind(colsA), kB = kind(colsB);
     const one = async (sql) => Number((await rows(con, sql))[0].n);
-    await exec(con, `CREATE TEMP TABLE ka AS SELECT DISTINCT ${normExpr} AS k FROM ${readA}`);
-    await exec(con, `CREATE TEMP TABLE kb AS SELECT DISTINCT ${normExpr} AS k FROM ${readB}`);
-    const removed = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM ka EXCEPT SELECT k FROM kb)`);
-    const added = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM kb EXCEPT SELECT k FROM ka)`);
-    const common = await one(`SELECT COUNT(*) AS n FROM (SELECT k FROM ka INTERSECT SELECT k FROM kb)`);
+    await exec(con, `CREATE TEMP TABLE ka AS SELECT DISTINCT ${normExpr} AS k, ${kA} AS kind FROM ${readA}`);
+    await exec(con, `CREATE TEMP TABLE kb AS SELECT DISTINCT ${normExpr} AS k, ${kB} AS kind FROM ${readB}`);
+    const removed = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM ka EXCEPT SELECT k, kind FROM kb)`);
+    const added = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM kb EXCEPT SELECT k, kind FROM ka)`);
+    const common = await one(`SELECT COUNT(*) AS n FROM (SELECT k, kind FROM ka INTERSECT SELECT k, kind FROM kb)`);
     let a_collisions = 0, b_collisions = 0;
     if (normalizers[kc]) {
-      a_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k FROM ${readA} GROUP BY 1 HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
-      b_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k FROM ${readB} GROUP BY 1 HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
+      a_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k, ${kA} AS kind FROM ${readA} GROUP BY ALL HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
+      b_collisions = await one(`SELECT COUNT(*) AS n FROM (SELECT ${normExpr} AS k, ${kB} AS kind FROM ${readB} GROUP BY ALL HAVING COUNT(DISTINCT ${q(kc)}) > 1)`);
     }
     await exec(con, "DROP TABLE IF EXISTS ka"); await exec(con, "DROP TABLE IF EXISTS kb");
     keyDiff = { key: kc, added, removed, common, a_collisions, b_collisions };
@@ -509,4 +528,72 @@ export async function diffAll(db, aEntries, bEntries, profileName = "universal")
   } finally {
     await con.close();
   }
+}
+
+// ---------- Libellés des identifiants ----------
+// Nom lisible associé à un identifiant (ex. trip_id → trip_short_name), pour la colonne
+// « Libellé ». Les identifiants sont normalisés selon le profil, comme les clés du diff.
+// Source B prioritaire (semaine la plus récente), A en repli (ex. ligne supprimée).
+const LABEL_SOURCES = [
+  { kind: "trip", file: "trips.txt", id: "trip_id", cols: ["trip_short_name", "trip_headsign"],
+    make: (r) => r.trip_short_name || r.trip_headsign || "" },
+  { kind: "route", file: "routes.txt", id: "route_id", cols: ["route_short_name", "route_long_name"],
+    make: (r) => {
+      const s = (r.route_short_name || "").trim(), l = (r.route_long_name || "").trim();
+      return s && l && l.startsWith(s) ? l : [s, l].filter(Boolean).join(" · ");
+    } },
+  { kind: "stop", file: "stops.txt", id: "stop_id", cols: ["stop_name"], make: (r) => r.stop_name || "" },
+  { kind: "agency", file: "agency.txt", id: "agency_id", cols: ["agency_name"], make: (r) => r.agency_name || "" },
+  { kind: "company", file: "companies.txt", id: "company_id", cols: ["company_name"], make: (r) => r.company_name || "" },
+];
+
+export async function buildLabels(db, aEntries, bEntries, profileName = "universal") {
+  const norm = PROFILES[profileName] || {};
+  const labels = Object.fromEntries(LABEL_SOURCES.map((s) => [s.kind, new Map()]));
+  const con = await db.connect();
+  try {
+    for (const [side, entries] of [["a", aEntries], ["b", bEntries]]) {
+      for (const src of LABEL_SOURCES) {
+        const bytes = entries.get(src.file);
+        if (!bytes) continue;
+        const cols = uniqueNames(readHeader(bytes));
+        const want = src.cols.filter((c) => cols.includes(c));
+        if (!cols.includes(src.id) || !want.length) continue;
+        const reg = `lbl_${side}__${src.file.replace(/[^A-Za-z0-9]/g, "_")}`;
+        await db.dropFile(reg).catch(() => {});
+        await db.registerFileBuffer(reg, bytes.slice());
+        try {
+          const idExpr = norm[src.id] ? norm[src.id](q(src.id)) : q(src.id);
+          const rs = await rows(con, `SELECT ${idExpr} AS k, ${q(src.id)} AS raw, ${want.map((c) => q(c)).join(", ")} FROM ${readCsvSQL(reg, cols)} WHERE ${q(src.id)} IS NOT NULL`);
+          const m = labels[src.kind];
+          for (const r of rs) {
+            const label = String(src.make(r) || "").trim();
+            if (!label) continue;
+            // B passe après A : il l'emporte. ID brut enregistré aussi : certaines colonnes
+            // (from_stop_id de transfers…) ne sont pas normalisées par le profil.
+            if (r.raw != null) m.set(String(r.raw), label);
+            if (r.k != null) m.set(String(r.k), label);
+          }
+        } finally { await db.dropFile(reg).catch(() => {}); }
+      }
+    }
+  } finally { await con.close(); }
+  return labels;
+}
+
+// Libellé d'une clé rendue « col = valeur » (une ligne par colonne) : nom de chaque
+// identifiant connu (trip_id, route_id, stop_id, agency_id, company_id, from_/to_…).
+const LABEL_COL = /^(?:from_|to_)?(trip|route|stop|agency|company)_id$/;
+export function labelFor(cle, labels) {
+  if (!cle || !labels) return "";
+  const out = [];
+  for (const line of String(cle).split("\n")) {
+    const i = line.indexOf(" = ");
+    if (i < 0) continue;
+    const m = LABEL_COL.exec(line.slice(0, i));
+    if (!m) continue;
+    const name = labels[m[1]] && labels[m[1]].get(line.slice(i + 3));
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out.join(" / ");
 }

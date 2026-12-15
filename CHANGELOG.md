@@ -3,6 +3,32 @@
 Versions de la version web (`gtfs-diff.html`). Le numéro vient de `package.json`
 et s'affiche dans l'en-tête de l'outil.
 
+## 1.3.0 — 2026-12-15
+
+Mêmes fonctions que la version desktop 1.3.0 (`GTFSDiffTool.exe`).
+
+### Ajouté
+- **Colonne « Libellé »** à côté de la clé, partout : onglet Écarts, exports par
+  fichier, export global. Nom associé aux identifiants de la clé :
+  `trip_id` → `trip_short_name` (ou `trip_headsign`), `route_id` → numéro · nom de
+  ligne, `stop_id` → `stop_name`, `agency_id` → `agency_name`,
+  `company_id` → `company_name`, y compris `from_` / `to_`. Nom pris dans la source
+  B, ou A si l'objet a été supprimé. Retour des utilisateurs.
+- **Export global Excel : un onglet par fichier** (au lieu d'un onglet « Écarts »
+  unique), après l'onglet « Synthèse » qui donne le nom de chaque onglet. Toujours
+  300 000 lignes au total au plus, seul le plus gros fichier est tronqué.
+  Retour des utilisateurs.
+
+### Modifié
+- Fichiers Excel compressés : l'export global d'un gros flux passe d'environ
+  170 Mo à 44 Mo.
+
+### Corrigé
+- Profil `ZOU ! scolaire` : une gare (`XC`) et son arrêt (`X`) ne sont plus
+  fusionnés ; dans `stops.txt`, la clé est `stop_id` + `location_type`. Même
+  correction que la version desktop (identités des arrêts dans l'analyse de dérive
+  et le bloc Identifiants comprises).
+
 ## 1.2.0 — 2026-12-09
 
 ### Ajouté
