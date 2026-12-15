@@ -3,6 +3,21 @@
 Versions de la version web (`gtfs-diff.html`). Le numéro vient de `package.json`
 et s'affiche dans l'en-tête de l'outil.
 
+## 1.3.1 — 2026-12-15
+
+Mise à jour des dépendances, sans changement de fonctionnement.
+
+### Sécurité
+- SheetJS (`xlsx`) 0.18.5 → 0.20.3, version corrigée distribuée par SheetJS
+  (cdn.sheetjs.com ; npm n'est plus mis à jour) : avis GHSA-4r6h-8v6p-xvw6 et
+  GHSA-5pgg-2g8v-p4x9. L'outil n'était pas exposé : ces failles concernent la
+  lecture de fichiers Excel, l'outil ne fait qu'en écrire.
+- esbuild 0.24 → 0.28 : avis GHSA-67mh-4wv8-2f99 (serveur de développement,
+  non utilisé ici).
+
+### Retiré
+- `_ts_out.txt`, fichier de test committé par erreur.
+
 ## 1.3.0 — 2026-12-15
 
 Mêmes fonctions que la version desktop 1.3.0 (`GTFSDiffTool.exe`).
