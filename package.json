@@ -15,8 +15,10 @@
   "dependencies": {
     "@duckdb/duckdb-wasm": "^1.29.0",
     "esbuild": "^0.24.2",
-    "jszip": "^3.10.1",
-    "xlsx": "^0.18.5"
+    "jszip": "^3.10.1"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
 }
