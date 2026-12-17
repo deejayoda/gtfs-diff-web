@@ -5,6 +5,8 @@ Cet outil compare **deux flux GTFS** (une source **A** et une source **B**) et m
 - **Version desktop** : l'application Windows `GTFSDiffTool.exe`.
 - **Version web** : un fichier `gtfs-diff.html` qui s'ouvre dans le navigateur.
 
+> **Version 1.4.0.** Ce guide décrit la nouvelle interface (barre repliée, onglets, synthèse basée sur les écarts, zones tarifaires). Elle est disponible dans la version web ; la version desktop sera alignée dans sa prochaine version.
+
 > **Confidentialité.** Dans les deux cas, la comparaison se fait **sur votre poste**. Aucun fichier n'est envoyé sur Internet.
 
 ---
@@ -42,50 +44,59 @@ Double-cliquez sur `GTFSDiffTool.exe`. L'application s'ouvre dans sa propre fen�
 3. **Profil de comparaison** :
    - **🌐 Universel (standard GTFS)** : compare les identifiants tels quels, sans transformation.
    - **🚌 ZOU ! scolaire** : normalise les identifiants avant comparaison (retire les préfixes type `ZOS:` / `CFP:` et le suffixe `C` des arrêts). À utiliser pour comparer deux systèmes qui nomment les mêmes objets différemment (par ex. Pégase2/Chouette vs Pégase3/SIBR).
-4. Cliquez sur **Lancer la comparaison**. Un bandeau confirme la fin du calcul et le temps écoulé.
+4. **Référentiel zones tarifaires** (facultatif) : la liste des codes de zones tarifaires, en `.xlsx` ou `.csv`, codes sur la première colonne. Voir §7. Vous pouvez aussi le charger plus tard, depuis l'onglet **Zones tarifaires**.
+5. Cliquez sur **Lancer la comparaison**.
+
+Le formulaire se replie alors en une **barre** qui rappelle la comparaison : libellé et nom de fichier de chaque source, profil, référentiel, durée. **Modifier la comparaison** rouvre le formulaire (changer un fichier, le profil ou le référentiel, puis relancer) ; **Annuler** le referme.
 
 > **Quel profil choisir ?** Si vous comparez deux exports du **même** réseau produits par **deux systèmes différents**, prenez **ZOU ! scolaire** : sans cela, des identifiants pourtant équivalents apparaîtront comme « supprimés d'un côté / ajoutés de l'autre » au lieu de « modifiés ».
 
 ---
 
-## 4. Lire la vue d'ensemble
+## 4. Les trois onglets
 
-Une fois la comparaison lancée, la **vue d'ensemble** apparaît :
+Sous la barre, trois onglets : **Vue d'ensemble**, **Détail par table** (avec le nombre de tables modifiées) et **Zones tarifaires** (avec le nombre d'avertissements, sur fond orange plein s'il y en a de nouveaux dans B). À droite, l'**export global**.
 
-- **Badge de sévérité global** (🔴 CRITIQUE, 🟠 IMPORTANT, 🟡 NOTABLE, 🟢 OK) : le niveau le plus élevé rencontré.
-- **Quatre cartes** :
-  - *Tables communes* : fichiers présents dans A **et** B.
-  - *Tables ajoutées* : fichiers présents seulement dans B.
-  - *Tables absentes* : fichiers présents seulement dans A.
-  - *Tables impactées* : fichiers communs qui présentent un écart.
-- **Variations volumétriques** : pour chaque fichier, la variation du nombre de lignes (ex. `shapes.txt +13754.8 % (10 751 → 1 489 525 lignes)`).
-- **Tables les plus impactées** : un tableau trié par sévérité. **Cliquez sur un nom de table** pour ouvrir son détail.
+### Code couleur
+Une couleur a un seul sens dans toute l'interface : **bleu** = bouton ou lien, **vert** = ajout (ou « identique »), **rouge** = suppression, **violet** = modification, **orange** = avertissement zones tarifaires (orange plein = nouveau dans B).
+
+## 5. La vue d'ensemble
+
+Juste après la comparaison, l'outil calcule les écarts de **chaque table**, de la plus petite à la plus grosse : la synthèse se remplit au fil de l'eau (« Calcul des écarts… 7/13 tables »). Sur un gros flux ZOU, comptez une dizaine de secondes.
+
+- **Statut global** : **Modifié** dès qu'une table a au moins un écart (ou qu'un fichier est ajouté / retiré), **Identique** sinon.
+- **Trois indicateurs** :
+  - *Écarts* : le total, avec sa répartition ajouts · suppressions · modifications (et les contrôles : clés dupliquées, colonnes manquantes, fichiers vides).
+  - *Tables modifiées* : parmi les tables communes, plus les tables ajoutées ou absentes de B.
+  - *Zones tarifaires* : le nombre d'avertissements, dont les nouveaux dans B, si un référentiel est chargé.
+- **Tableau des tables** : les tables modifiées d'abord, triées par nombre d'écarts, avec les ajouts, suppressions, modifications, contrôles, la variation du nombre de lignes et le statut. Les tables **identiques** sont regroupées sur une ligne (**afficher** pour les voir). Cliquez sur un nom de table pour ouvrir son détail.
+- **Variations de volume** : les tables dont le nombre de lignes varie fortement (voir la sévérité ci-dessous).
+- **Aperçu des écarts** : les 5 premiers écarts de la table la plus modifiée.
+
+> Avant la 1.4.0, la vue d'ensemble ne regardait que la structure (nombre de lignes, colonnes, identifiants) : une table dont seules des **valeurs** avaient changé restait « OK ». Ce n'est plus le cas.
 
 ### Export global
-Sous le tableau des tables impactées, **Export global** produit un seul fichier avec les écarts de **toutes** les tables, avec la colonne **Libellé** :
+À droite des onglets, **Export global (toutes les tables)** produit un seul fichier avec les écarts de **toutes** les tables, avec la colonne **Libellé** :
 
-- **Type d'écart** (version web) : tous, ou seulement les ajouts, suppressions, modifications, clés dupliquées, contrôles de validation.
-- **Excel** : un onglet **Synthèse** (nombre d'écarts par fichier et par type, et nom de l'onglet correspondant), puis **un onglet par fichier** ayant des écarts (`stops`, `trips`, `routes`…). Excel est limité à 300 000 lignes au total : sur de très gros flux (ex. `shapes.txt` à plus d'un million d'écarts), seul l'onglet du plus gros fichier est tronqué et la Synthèse l'indique (comparer « Écarts (filtre) » et « Lignes exportées »). Dans ce cas, utilisez le CSV.
-- **CSV** : un seul tableau, colonne **Fichier** en tête, complet quelle que soit la taille.
+- **Type d'écart** : tous, ou seulement les ajouts, suppressions, modifications, clés dupliquées, contrôles de validation.
+- **Excel** : un onglet **Synthèse** (nombre d'écarts par fichier et par type, et nom de l'onglet correspondant), puis **un onglet par fichier** ayant des écarts (`stops`, `trips`, `routes`…), et un onglet **zones_tarifaires** si un référentiel est chargé. Excel est limité à 300 000 lignes au total : sur de très gros flux (ex. `shapes.txt` à plus d'un million d'écarts), seul l'onglet du plus gros fichier est tronqué et la Synthèse l'indique (comparer « Écarts (filtre) » et « Lignes exportées »). Dans ce cas, utilisez le CSV.
+- **CSV** : un seul tableau, colonne **Fichier** en tête, complet quelle que soit la taille (avec les avertissements zones en fin de fichier).
 
-### Comprendre la sévérité
-La sévérité dépend surtout de la variation du nombre de lignes :
-
+### Comprendre la sévérité des variations de volume
 | Niveau | Signification |
 |---|---|
 | 🔴 **CRITIQUE** | Variation ≥ 30 %, ou fichier présent d'un seul côté, ou fichier vide d'un côté |
 | 🟠 **IMPORTANT** | Variation ≥ 10 % |
 | 🟡 **NOTABLE** | Variation ≥ 5 %, ou un écart de colonnes |
-| 🟢 **OK** | Pas d'écart significatif |
 
 ---
 
-## 5. Le détail par table
+## 6. Le détail par table
 
-Sélectionnez une table (dans le menu **Table**, ou en cliquant sur une ligne de la vue d'ensemble). Vous obtenez :
+À gauche, la **liste des tables** avec leur nombre d'écarts (les plus modifiées en haut), puis les **analyses de dérive**. Cliquez sur une table pour afficher à droite :
 
-- Une **carte descriptive** : nom et rôle du fichier, **clé** GTFS, **champs sensibles**, volumétrie A/B, écart de colonnes, et un encadré **💡 Interprétation** qui explique ce qu'un écart signifie pour ce fichier.
-- Le bloc **Identifiants** (pour les fichiers à clé simple) : nombre d'IDs communs, ajoutés (B), supprimés (A), et éventuellement des **collisions** (voir §8).
+- Une **carte descriptive** : nom et rôle du fichier, nombre d'écarts, **clé** GTFS, **champs sensibles**, volumétrie A/B, écart de colonnes, et un encadré **À savoir** qui explique ce qu'un écart signifie pour ce fichier.
+- Le bloc **Identifiants** (pour les fichiers à clé simple) : nombre d'IDs communs, ajoutés (B), supprimés (A), et éventuellement des **collisions** (voir §9).
 - Deux onglets : **Écarts** et **Données**.
 
 ### Onglet « Écarts »
@@ -104,7 +115,7 @@ La liste des différences ligne à ligne, appariées par la **clé GTFS** :
 
   Valable aussi pour `from_stop_id` / `to_stop_id` (transfers.txt), etc. ; plusieurs noms sont séparés par « / ». Le nom vient de la source **B**, ou de **A** si l'objet a été supprimé. Vide quand la clé ne contient aucun de ces identifiants (ex. `shapes.txt`, `calendar_dates.txt`) ou que le nom n'est pas renseigné. Pour `stop_times.txt`, la clé est `trip_id` + `stop_sequence` : le libellé est celui du trip.
 - **Filtres** : par **Type** et par **Source**.
-- **Export** : boutons **Excel** et **CSV** (l'export respecte les filtres en cours).
+- **Exporter cette table** : boutons **Excel** et **CSV** (l'export respecte les filtres en cours).
 - **Pagination** en bas (Précédent / Suivant / aller à une page).
 
 Une **modification** signifie que la ligne existe des deux côtés (même clé) mais qu'un ou plusieurs champs ont changé : seuls les champs modifiés sont affichés, avec l'ancienne (A) et la nouvelle (B) valeur.
@@ -116,11 +127,8 @@ Le contenu **brut** d'un fichier, tel quel :
 - **Recherche globale**, filtre par **colonne**, **tri** croissant/décroissant.
 - **Lignes par page** et pagination (aller à une page).
 
----
-
-## 6. Les analyses de dérive
-
-Dans le menu **Table**, le groupe **Analyses de dérive** donne des vues synthétiques :
+### Analyses de dérive
+Sous la liste des tables, des vues synthétiques :
 
 - **Trajets par ligne** : combien de trajets (`trips`) chaque ligne gagne ou perd entre A et B.
 - **Horaires par ligne** : idem pour les `stop_times`.
@@ -130,7 +138,35 @@ Dans le menu **Table**, le groupe **Analyses de dérive** donne des vues synthé
 
 ---
 
-## 7. Comment les lignes sont appariées
+## 7. Zones tarifaires
+
+Ce contrôle vérifie que chaque `zone_id` de `stops.txt` figure dans la **liste officielle des zones tarifaires**. Il est **facultatif** : sans référentiel, l'onglet explique simplement comment en charger un.
+
+**Le référentiel** : un fichier `.xlsx` (première feuille) ou `.csv` / `.txt` (séparateur `;`, `,` ou tabulation), avec les codes sur la **première colonne**. Une première ligne sans chiffre (« Code zone ») est ignorée comme en-tête. Chargez-le dans le formulaire, ou après la comparaison dans l'onglet **Zones tarifaires** (bouton ou glisser-déposer) : le contrôle se fait aussitôt, sans relancer la comparaison. **Changer de fichier** et **Retirer** sont dans l'onglet.
+
+**Tout est lu en texte** : `00008855` reste `00008855`. Sous le nom du fichier, l'outil indique ce qu'il a compris (nombre de codes, doublons). Si des codes sont au **format Nombre** dans Excel, il le signale : ils sont lus tels qu'Excel les affiche, mais si la colonne a été réenregistrée sans le format `00000000`, les zéros en tête sont perdus et ces codes ne correspondront plus. Gardez la colonne au format **Texte**.
+
+**Ce qui est signalé** (un simple avertissement, rien n'est bloquant) :
+
+| Problème | Exemple |
+|---|---|
+| **Hors référentiel** | `00422600` n'est pas dans la liste |
+| **Espace en trop** | `"00000533 "` : le code existe, mais avec une espace en fin (marquée ␣) |
+| **Vide** | `zone_id` non renseigné |
+
+Tous les types d'arrêt sont contrôlés (arrêts, gares…) ; le filtre **Type d'arrêt** permet de n'en garder qu'un.
+
+**Une ligne par code à corriger** (car on corrige un code, pas un arrêt), avec le nombre d'arrêts et de gares concernés et leurs noms. Cliquez sur la ligne pour voir chaque `stop_id`. Le **statut** compare B à A :
+
+- **Nouveau dans B** (orange plein) : ce code n'était pas en anomalie dans A. C'est le plus important pour une comparaison d'une semaine sur l'autre.
+- **Déjà dans A** : l'anomalie existait déjà (entre parenthèses, le nombre d'entrées dans A s'il a changé).
+- **Corrigé dans B** : le code était en anomalie dans A et ne l'est plus.
+
+**Exporter ces avertissements** (Excel ou CSV) donne une ligne par arrêt : `zone_id`, problème, statut, source, `stop_id`, libellé, type. Le `zone_id` est écrit en texte (zéros et espaces conservés).
+
+---
+
+## 8. Comment les lignes sont appariées
 
 - Les lignes sont rapprochées par la **clé primaire de la spécification GTFS** (ex. `stop_times.txt` : `trip_id` + `stop_sequence`). Un changement de `stop_id` à une séquence donnée est donc une **modification**, pas une suppression + un ajout.
 - Les fichiers **sans clé connue** sont comparés **ligne entière** (ajouts / suppressions uniquement).
@@ -138,7 +174,7 @@ Dans le menu **Table**, le groupe **Analyses de dérive** donne des vues synthé
 
 ---
 
-## 8. Cas ZOU : normalisation et collisions
+## 9. Cas ZOU : normalisation et collisions
 
 Quand vous comparez deux systèmes (ex. **Pégase2/Chouette** en A et **Pégase3/SIBR** en B) :
 
@@ -148,7 +184,7 @@ Quand vous comparez deux systèmes (ex. **Pégase2/Chouette** en A et **Pégase3
 
 ---
 
-## 9. Questions fréquentes
+## 10. Questions fréquentes
 
 **Rien ne part sur Internet ?**
 Non. Tout le calcul se fait sur votre poste, hors ligne.

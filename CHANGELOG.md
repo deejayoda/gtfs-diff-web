@@ -3,6 +3,39 @@
 Versions de la version web (`gtfs-diff.html`). Le numéro vient de `package.json`
 et s'affiche dans l'en-tête de l'outil.
 
+## 1.4.0 — 2026-12-17
+
+Nouvelle interface et contrôle des zones tarifaires (retours des utilisateurs du 15/12).
+La version desktop sera alignée dans sa prochaine version.
+
+### Corrigé
+- **La vue d'ensemble pouvait afficher « OK » alors que des valeurs avaient changé.**
+  Elle ne regardait que la structure (nombre de lignes, colonnes, identifiants). Exemple :
+  un `stop_name` et un `zone_id` modifiés dans `stops.txt` donnaient « OK » et « 0 table
+  impactée ». Désormais, les écarts de chaque table sont calculés juste après la
+  comparaison (une dizaine de secondes sur un gros flux ZOU) et la synthèse s'appuie dessus.
+
+### Ajouté
+- **Synthèse basée sur les écarts** : statut Modifié / Identique ; trois indicateurs
+  (écarts avec ajouts · suppressions · modifications, tables modifiées, avertissements
+  zones) ; tableau des tables avec leurs compteurs, tables identiques regroupées ;
+  aperçu des premiers écarts de la table la plus modifiée.
+- **Onglet « Zones tarifaires »** : contrôle des `zone_id` de `stops.txt` (A et B)
+  contre un référentiel optionnel (.xlsx ou .csv, codes sur la première colonne, lus en
+  texte), chargé avant ou après la comparaison. Avertissements : hors référentiel, espace
+  en trop, vide. Une ligne par code à corriger, dépliable par arrêt ; statut nouveau dans
+  B / déjà dans A / corrigé dans B ; filtres (type d'arrêt, problème, statut) ; exports
+  Excel / CSV ; onglet `zones_tarifaires` dans l'export global.
+- **Nouvelle mise en page** : le formulaire se replie en une barre après la comparaison
+  (« Modifier la comparaison » le rouvre) ; trois onglets (Vue d'ensemble, Détail par
+  table, Zones tarifaires) ; export global à droite des onglets ; dans le détail, une
+  liste unique des tables avec leur nombre d'écarts, et les analyses de dérive dessous.
+
+### Modifié
+- Une couleur = un sens : bleu action, vert ajout, rouge suppression, violet
+  modification, orange avertissement zones (orange plein : nouveau dans B).
+- La pastille « Région Sud · ZOU » n'a plus l'aspect d'un bouton.
+
 ## 1.3.1 — 2026-12-15
 
 Mise à jour des dépendances, sans changement de fonctionnement.

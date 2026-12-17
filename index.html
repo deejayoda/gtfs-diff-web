@@ -9,6 +9,9 @@
     --crit-bg:#fdecea; --crit-fg:#b91c1c; --crit-dot:#dc2626;
     --nota-bg:#fef7e0; --nota-fg:#92610a; --nota-dot:#f59e0b;
     --ok-dot:#16a34a;
+    /* une couleur = un sens : bleu action, vert ajout, rouge suppression, violet modification, ambre zones */
+    --vio:#6d28d9; --vio-bg:#ede9fe; --add:#15803d; --add-bg:#dcfce7; --del:#b91c1c; --del-bg:#fee2e2;
+    --amb:#92400e; --amb-bg:#fef3c7; --amb-solid:#b45309; --amb-line:#fcd9a0; --amb-soft:#fffbeb;
   }
   *{box-sizing:border-box}
   body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg);margin:0}
@@ -24,7 +27,7 @@
   .head{display:flex;align-items:center;gap:16px}
   .logo{height:46px;width:auto;display:block}
   .head .sub{color:var(--muted);font-size:.9rem}
-  .pill-tag{margin-left:auto;background:var(--blue);color:#fff;border-radius:999px;padding:.5rem 1rem;font-weight:600;font-size:.85rem}
+  .pill-tag{margin-left:auto;color:var(--muted);font-weight:600;font-size:.85rem}
   /* form */
   label{display:block;font-size:.8rem;color:var(--muted);font-weight:600;margin:.6rem 0 .25rem}
   input[type=text],select{width:100%;padding:.55rem .7rem;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--fg);font-size:.92rem}
@@ -74,12 +77,44 @@
   .metacard{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:#fbfcfe;margin:.6rem 0}
   .chip{background:#eef2f7;color:#46535f;border-radius:999px;padding:.1rem .55rem;font-size:.8rem;font-weight:600;margin-left:.4rem}
   .kv{margin-top:.4rem} .kv b{font-weight:700}
-  .interp{margin-top:.7rem;background:#fff8ec;border-left:4px solid var(--nota-dot);border-radius:6px;padding:.6rem .9rem}
-  .tabs{display:flex;gap:8px;border-bottom:2px solid var(--line);margin:1.2rem 0 0}
-  .tab{flex:1;text-align:center;padding:.8rem 1rem;cursor:pointer;color:var(--muted);font-weight:700;font-size:1rem;
-       background:#eef1f5;border:1px solid var(--line);border-bottom:none;border-radius:11px 11px 0 0;margin-bottom:-2px;transition:background .12s}
-  .tab:hover{background:#e5eaf1;color:var(--fg)}
-  .tab.active{color:var(--purple);background:#fff;border-color:var(--line);border-bottom:3px solid var(--purple)}
+  .interp{margin-top:.7rem;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:.6rem .9rem}
+  .tabs{display:flex;gap:4px;margin:1rem 0 0}
+  .tab{padding:.45rem .9rem;cursor:pointer;color:var(--muted);font-weight:600;font-size:.9rem;border-radius:8px;white-space:nowrap}
+  .tab:hover{color:var(--fg);background:#f3f5f9}
+  .tab.active{color:var(--blue-d);background:#eef2ff}
+  /* barre repliée, onglets principaux */
+  .sumbar{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:12px 26px}
+  .sumbar .cell{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .sumbar .k{font-size:.75rem;color:var(--muted)} .sumbar .v{font-weight:700;overflow-wrap:anywhere} .sumbar .s{font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
+  .sumbar .sep{width:1px;align-self:stretch;background:var(--line)}
+  .mtabs{display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid #d6dde7;margin:0 0 16px;flex-wrap:wrap}
+  .mtab{padding:.7rem 1.1rem;cursor:pointer;color:#4b5563;font-weight:500;font-size:.95rem;display:flex;align-items:center;gap:.45rem;border-bottom:3px solid transparent;margin-bottom:-1px;background:none;border-top:0;border-left:0;border-right:0;font-family:inherit}
+  .mtab:hover{color:var(--fg)} .mtab.active{color:var(--blue-d);font-weight:700;border-bottom-color:var(--blue-d)}
+  .mtabs .gexp{margin-left:auto;display:flex;align-items:center;gap:8px;padding-bottom:8px;flex-wrap:wrap}
+  .mtabs .gexp select{width:auto;max-width:200px}
+  .pill{display:inline-block;font-size:.75rem;font-weight:700;padding:.15rem .6rem;border-radius:999px;white-space:nowrap}
+  .p-vio{background:var(--vio-bg);color:var(--vio)} .p-add{background:var(--add-bg);color:#166534} .p-del{background:var(--del-bg);color:var(--del)}
+  .p-amb{background:var(--amb-bg);color:var(--amb)} .p-new{background:var(--amb-solid);color:#fff} .p-grey{background:#eef1f5;color:#4b5563}
+  .c-vio{color:var(--vio)} .c-add{color:var(--add)} .c-del{color:var(--del)} .c-amb{color:var(--amb)} .c-zero{color:#9ca3af}
+  .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:4px 0 18px}
+  @media(max-width:900px){.kpis{grid-template-columns:1fr}}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:14px 18px;background:#fff}
+  .kpi.warm{border-color:var(--amb-line);background:var(--amb-soft)}
+  .kpi .top{display:flex;align-items:baseline;gap:.55rem;flex-wrap:wrap} .kpi .n{font-size:1.9rem;font-weight:800;line-height:1.1}
+  .kpi .t{font-weight:700;font-size:1rem} .kpi .sub{font-size:.82rem;color:#4b5563;margin-top:.3rem}
+  .dlayout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:start}
+  @media(max-width:900px){.dlayout{grid-template-columns:1fr}}
+  .tlist{padding:12px} .tlist .h{font-size:.75rem;font-weight:700;color:var(--muted);padding:6px 10px}
+  .tlist a{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;color:#4b5563;text-decoration:none;cursor:pointer;font-size:.85rem}
+  .tlist a:hover{background:#f3f5f9} .tlist a.sel{background:var(--vio-bg);color:var(--vio);font-weight:700}
+  .tlist a.sel.zero{background:#eef2ff;color:var(--blue-d)}
+  .refbox{display:flex;align-items:center;gap:14px;background:#f3f5f9;border-radius:12px;padding:12px 16px;flex-wrap:wrap}
+  .empty{text-align:center;padding:40px 16px;display:flex;flex-direction:column;align-items:center;gap:14px}
+  .dz{width:100%;max-width:620px;border:2px dashed #bfd0f5;border-radius:14px;padding:24px;background:#f8faff;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .dz.over{border-color:var(--blue);background:#eef2ff}
+  .space-mark{background:#fde68a;color:var(--amb);padding:0 3px;border-radius:3px;margin-left:1px}
+  tr.sub td{background:#fafbfc;font-size:.82rem;color:#4b5563;padding-top:.3rem;padding-bottom:.3rem}
+  .twist{cursor:pointer;user-select:none;color:var(--muted);width:28px}
   .toolbar{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:.9rem 0}
   .toolbar .fld{flex:1;min-width:150px} .toolbar .fld.sm{flex:0 0 auto}
   .filterbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#f6f8fb;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:.6rem 0}
@@ -95,10 +130,12 @@
       <div style="font-size:1.25rem;font-weight:800">GTFS Drift Dashboard</div>
       <div class="sub">Comparaison de flux GTFS et analyse des écarts <span id="appVersion"></span></div>
     </div>
-    <span class="pill-tag">Région Sud / ZOU</span>
+    <span class="pill-tag">Région Sud · ZOU</span>
   </div>
 
-  <div class="panel">
+  <div id="sumBar" class="panel sumbar hidden"></div>
+
+  <div class="panel" id="formPanel">
     <h1>Comparer deux flux GTFS</h1>
     <div class="grid2">
       <div class="src">
@@ -123,12 +160,24 @@
       <option value="universal">🌐 Universel (standard GTFS)</option>
       <option value="zou_scolaire">🚌 ZOU ! scolaire (normalisation Pégase/SIBR)</option>
     </select>
-    <div style="margin-top:16px"><button class="btn" id="run">Lancer la comparaison</button></div>
+    <label for="refFile">Référentiel zones tarifaires <span style="font-weight:400">(optionnel : .xlsx ou .csv, codes sur la première colonne)</span></label>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <input type="file" id="refFile" accept=".xlsx,.xls,.csv,.txt" style="max-width:380px">
+      <span id="refInfo" class="muted" style="font-size:.85rem"></span>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
+      <button class="btn" id="run">Lancer la comparaison</button>
+      <button class="btn-sec hidden" id="cancelEdit">Annuler</button>
+    </div>
     <div id="status"></div>
   </div>
 
-  <div id="overview" class="panel hidden"></div>
-  <div id="detailPanel" class="panel hidden"></div>
+  <div id="results" class="hidden">
+    <div class="mtabs" id="mtabs"></div>
+    <div id="paneVue"></div>
+    <div id="paneDetail" class="hidden"></div>
+    <div id="paneZones" class="hidden"></div>
+  </div>
 </div>
 <script type="module" src="./dist/app.bundle.js"></script>
 </body></html>
